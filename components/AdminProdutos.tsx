@@ -11,25 +11,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { apiFetch } from '@/lib/api'
-
-interface Produto {
-  id: number
-  nome: string
-  descricao: string | null
-  preco: number
-  categoria: string
-  faixa_etaria: string | null
-  imagem_url: string
-  badge: string | null
-  ativo: boolean
-  criado_em: string
-}
+import { getErrorMessage } from '@/lib/http/client'
+import { deleteProduto, listProdutos, saveProduto } from '@/lib/services/produtos'
+import { uploadProdutoImage } from '@/lib/services/uploads'
+import type { Produto, ProdutoFormValues } from '@/lib/types/admin'
 
 const CATEGORIAS = ['feminino', 'masculino', 'bebe', 'acessorios']
 const BADGES = ['', 'Novo', 'Mais vendido', 'Destaque', 'Festa']
 
-const emptyProduto = {
+const emptyProduto: ProdutoFormValues = {
   nome: '',
   descricao: '',
   preco: 0,
@@ -48,10 +38,21 @@ export default function AdminProdutos() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [form, setForm] = useState({ ...emptyProduto })
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [imagePreviewUrl, setImagePreviewUrl] = useState('')
   const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [deletingProduto, setDeletingProduto] = useState<Produto | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (imagePreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(imagePreviewUrl)
+      }
+    }
+  }, [imagePreviewUrl])
 
   useEffect(() => {
     fetchProdutos()
@@ -64,14 +65,9 @@ export default function AdminProdutos() {
   async function fetchProdutos() {
     setLoading(true)
     try {
-      const params = new URLSearchParams()
-      if (filtroCategoria) params.set('categoria', filtroCategoria)
-      const query = params.toString()
-      const res = await apiFetch(`/api/produtos${query ? `?${query}` : ''}`)
-      const data = await res.json()
-      if (res.ok) setProdutos(data.produtos)
+      setProdutos(await listProdutos(filtroCategoria || undefined))
     } catch (err) {
-      console.error('Erro ao buscar produtos:', err)
+      setSaveError(getErrorMessage(err, 'Erro ao buscar produtos.'))
     } finally {
       setLoading(false)
     }
@@ -80,6 +76,8 @@ export default function AdminProdutos() {
   function openCreate() {
     setEditingId(null)
     setForm({ ...emptyProduto })
+    setSelectedFile(null)
+    setImagePreviewUrl('')
     setSaveError('')
     setDialogOpen(true)
   }
@@ -96,47 +94,76 @@ export default function AdminProdutos() {
       badge: produto.badge || '',
       ativo: produto.ativo,
     })
+    setSelectedFile(null)
+    setImagePreviewUrl(produto.imagem_url)
+    setSaveError('')
     setDialogOpen(true)
   }
 
+  function handleDialogChange(open: boolean) {
+    setDialogOpen(open)
+
+    if (!open) {
+      setSelectedFile(null)
+      setSaveError('')
+      setUploading(false)
+
+      if (imagePreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(imagePreviewUrl)
+      }
+
+      setImagePreviewUrl('')
+    }
+  }
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] || null
+    setSelectedFile(file)
+
+    if (imagePreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(imagePreviewUrl)
+    }
+
+    setImagePreviewUrl(file ? URL.createObjectURL(file) : form.imagem_url)
+  }
+
+  function canSave() {
+    return Boolean(form.nome && form.categoria && form.preco > 0 && (form.imagem_url || selectedFile))
+  }
+
   async function handleSave() {
-    if (!form.nome || !form.imagem_url || !form.categoria || form.preco <= 0) return
+    if (!canSave()) return
     setSaving(true)
     setSaveError('')
     try {
-      const method = editingId ? 'PUT' : 'POST'
-      const body = editingId ? { id: editingId, ...form } : form
-      const res = await apiFetch('/api/produtos', {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const data = await res.json()
-      if (res.ok) {
-        setDialogOpen(false)
-        setFiltroCategoria('')
-        fetchProdutos()
-      } else {
-        setSaveError(data.error || 'Erro ao salvar produto.')
+      let imagemUrl = form.imagem_url
+
+      if (selectedFile) {
+        setUploading(true)
+        const upload = await uploadProdutoImage(selectedFile)
+        imagemUrl = upload.secure_url
       }
+
+      await saveProduto(editingId ? { id: editingId, ...form, imagem_url: imagemUrl } : { ...form, imagem_url: imagemUrl })
+      setDialogOpen(false)
+      setSelectedFile(null)
+      setImagePreviewUrl('')
+      setFiltroCategoria('')
+      fetchProdutos()
     } catch (err) {
-      console.error('Erro ao salvar produto:', err)
-      setSaveError('Erro de conexão. Verifique sua rede.')
+      setSaveError(getErrorMessage(err, 'Erro ao salvar produto.'))
     } finally {
+      setUploading(false)
       setSaving(false)
     }
   }
 
   async function toggleAtivo(produto: Produto) {
     try {
-      const res = await apiFetch('/api/produtos', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: produto.id, ativo: !produto.ativo }),
-      })
-      if (res.ok) fetchProdutos()
+      await saveProduto({ id: produto.id, ...formFromProduto(produto), ativo: !produto.ativo })
+      fetchProdutos()
     } catch (err) {
-      console.error('Erro ao alternar status:', err)
+      setSaveError(getErrorMessage(err, 'Erro ao alternar status do produto.'))
     }
   }
 
@@ -148,17 +175,11 @@ export default function AdminProdutos() {
   async function handleDelete() {
     if (!deletingProduto) return
     try {
-      const res = await apiFetch('/api/produtos', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: deletingProduto.id }),
-      })
-      if (res.ok) {
-        setDeleteDialogOpen(false)
-        fetchProdutos()
-      }
+      await deleteProduto(deletingProduto.id)
+      setDeleteDialogOpen(false)
+      fetchProdutos()
     } catch (err) {
-      console.error('Erro ao excluir produto:', err)
+      setSaveError(getErrorMessage(err, 'Erro ao excluir produto.'))
     }
   }
 
@@ -166,6 +187,19 @@ export default function AdminProdutos() {
 
   function formatPrice(v: number) {
     return `R$ ${v.toFixed(2).replace('.', ',')}`
+  }
+
+  function formFromProduto(produto: Produto): ProdutoFormValues {
+    return {
+      nome: produto.nome,
+      descricao: produto.descricao || '',
+      preco: produto.preco,
+      categoria: produto.categoria,
+      faixa_etaria: produto.faixa_etaria || '',
+      imagem_url: produto.imagem_url,
+      badge: produto.badge || '',
+      ativo: produto.ativo,
+    }
   }
 
   return (
@@ -177,6 +211,8 @@ export default function AdminProdutos() {
           <Button size="sm" onClick={openCreate}><Plus className="w-4 h-4 mr-1" />Novo Produto</Button>
         </div>
       </div>
+
+      {saveError && !dialogOpen && <div className="mb-4 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">{saveError}</div>}
 
       <div className="flex gap-3 mb-6 flex-wrap">
         <div className="relative flex-1 min-w-[200px]">
@@ -243,7 +279,7 @@ export default function AdminProdutos() {
         )}
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={handleDialogChange}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{editingId ? 'Editar Produto' : 'Novo Produto'}</DialogTitle>
@@ -273,25 +309,34 @@ export default function AdminProdutos() {
               <Input id="prod-idade" value={form.faixa_etaria} onChange={(e) => setForm({ ...form, faixa_etaria: e.target.value })} placeholder="Ex: 2 a 6 anos" />
             </div>
             <div>
-              <Label htmlFor="prod-imagem">URL da Imagem *</Label>
-              <Input id="prod-imagem" value={form.imagem_url} onChange={(e) => setForm({ ...form, imagem_url: e.target.value })} />
+              <Label htmlFor="prod-imagem">Imagem *</Label>
+              <Input id="prod-imagem" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} />
+              <p className="mt-1 text-xs text-muted-foreground">Use JPG, PNG ou WEBP com ate 5 MB.</p>
+              {(imagePreviewUrl || form.imagem_url) && (
+                <div className="mt-3">
+                  <img src={imagePreviewUrl || form.imagem_url} alt="Preview da imagem do produto" className="h-28 w-28 rounded-xl object-cover border border-border" />
+                </div>
+              )}
+              {selectedFile && <p className="mt-2 text-xs text-muted-foreground">Arquivo selecionado: {selectedFile.name}</p>}
             </div>
             <div>
               <Label htmlFor="prod-badge">Badge</Label>
               <select id="prod-badge" value={form.badge} onChange={(e) => setForm({ ...form, badge: e.target.value })} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm">
                 {BADGES.map((b) => <option key={b} value={b}>{b || 'Nenhum'}</option>)}
               </select>
+              <p className="mt-1 text-xs text-muted-foreground">Produtos com badge preenchido podem aparecer na seccao de destaques da landing.</p>
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="prod-ativo" checked={form.ativo} onCheckedChange={(checked) => setForm({ ...form, ativo: checked === true })} />
               <Label htmlFor="prod-ativo" className="cursor-pointer">Produto ativo</Label>
             </div>
+            <p className="text-xs text-muted-foreground">Somente produtos ativos sao expostos na API publica usada pelo site.</p>
           </div>
           <DialogFooter>
             {saveError && <p className="text-sm text-destructive font-semibold w-full">{saveError}</p>}
             <div className="flex gap-2 w-full justify-end">
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
-              <Button onClick={handleSave} disabled={saving || !form.nome || !form.imagem_url || form.preco <= 0}>{saving ? 'Salvando...' : 'Salvar'}</Button>
+              <Button variant="outline" onClick={() => handleDialogChange(false)}>Cancelar</Button>
+              <Button onClick={handleSave} disabled={saving || uploading || !canSave()}>{uploading ? 'Enviando imagem...' : saving ? 'Salvando...' : 'Salvar'}</Button>
             </div>
           </DialogFooter>
         </DialogContent>

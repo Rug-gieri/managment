@@ -9,45 +9,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { apiFetch } from '@/lib/api'
-
-interface ClienteInfo {
-  id: number
-  nome: string
-  email: string
-  telefone: string | null
-}
-
-interface PedidoItem {
-  id: number
-  produto_id: number
-  produto_nome: string
-  quantidade: number
-  preco_unitario: number
-}
-
-interface Pedido {
-  id: number
-  cliente_id: number
-  cliente_nome: string | null
-  cliente_email: string | null
-  status: string
-  valor_total: number
-  observacoes: string | null
-  criado_em: string
-  itens: PedidoItem[]
-}
-
-interface ProdutoOption {
-  id: number
-  nome: string
-  preco: number
-}
-
-interface NovoItem {
-  produto_id: number
-  quantidade: number
-}
+import { getErrorMessage } from '@/lib/http/client'
+import { createPedido, listPedidoFormOptions, listPedidos, updatePedidoStatus } from '@/lib/services/pedidos'
+import type { ClienteInfo, NovoPedidoItem as NovoItem, Pedido, ProdutoOption } from '@/lib/types/admin'
 
 const STATUSES = ['pendente', 'confirmado', 'enviado', 'entregue', 'cancelado']
 const STATUS_LABELS: Record<string, string> = {
@@ -79,6 +43,7 @@ export default function AdminPedidos() {
   const [produtos, setProdutos] = useState<ProdutoOption[]>([])
   const [observacoes, setObservacoes] = useState('')
   const [criando, setCriando] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     fetchPedidos()
@@ -86,12 +51,11 @@ export default function AdminPedidos() {
 
   async function fetchPedidos() {
     setLoading(true)
+    setError('')
     try {
-      const res = await apiFetch('/api/pedidos')
-      const data = await res.json()
-      if (res.ok) setPedidos(data.pedidos)
+      setPedidos(await listPedidos())
     } catch (err) {
-      console.error('Erro ao buscar pedidos:', err)
+      setError(getErrorMessage(err, 'Erro ao buscar pedidos.'))
     } finally {
       setLoading(false)
     }
@@ -99,14 +63,10 @@ export default function AdminPedidos() {
 
   async function changeStatus(pedidoId: number, newStatus: string) {
     try {
-      const res = await apiFetch('/api/pedidos', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: pedidoId, status: newStatus }),
-      })
-      if (res.ok) fetchPedidos()
+      await updatePedidoStatus(pedidoId, newStatus)
+      fetchPedidos()
     } catch (err) {
-      console.error('Erro ao atualizar status:', err)
+      setError(getErrorMessage(err, 'Erro ao atualizar status do pedido.'))
     }
   }
 
@@ -122,13 +82,11 @@ export default function AdminPedidos() {
     setObservacoes('')
     setCriarDialogOpen(true)
     try {
-      const [clientesRes, produtosRes] = await Promise.all([apiFetch('/api/clientes'), apiFetch('/api/produtos')])
-      const clientesData = await clientesRes.json()
-      const produtosData = await produtosRes.json()
-      if (clientesRes.ok) setClientes(clientesData.clientes || [])
-      if (produtosRes.ok) setProdutos(produtosData.produtos || [])
+      const options = await listPedidoFormOptions()
+      setClientes(options.clientes)
+      setProdutos(options.produtos)
     } catch (err) {
-      console.error('Erro ao carregar dados:', err)
+      setError(getErrorMessage(err, 'Erro ao carregar dados do pedido.'))
     }
   }
 
@@ -150,21 +108,15 @@ export default function AdminPedidos() {
     if (!selectedCliente || itens.length === 0) return
     setCriando(true)
     try {
-      const res = await apiFetch('/api/pedidos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cliente_id: selectedCliente.id,
-          observacoes: observacoes || null,
-          itens: itens.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
-        }),
+      await createPedido({
+        cliente_id: selectedCliente.id,
+        observacoes: observacoes || null,
+        itens: itens.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
       })
-      if (res.ok) {
-        setCriarDialogOpen(false)
-        fetchPedidos()
-      }
+      setCriarDialogOpen(false)
+      fetchPedidos()
     } catch (err) {
-      console.error('Erro ao criar pedido:', err)
+      setError(getErrorMessage(err, 'Erro ao criar pedido.'))
     } finally {
       setCriando(false)
     }
@@ -216,6 +168,8 @@ export default function AdminPedidos() {
           <Button size="sm" onClick={openCriar}><Plus className="w-4 h-4 mr-1" />Novo Pedido</Button>
         </div>
       </div>
+
+      {error && <div className="mb-4 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">{error}</div>}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {STATUSES.map((status) => {

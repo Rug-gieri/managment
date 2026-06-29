@@ -11,26 +11,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { apiFetch } from '@/lib/api'
-
-interface Cliente {
-  id: number
-  nome: string
-  email: string
-  telefone: string | null
-  aceita_newsletter: boolean
-  criado_em: string
-}
-
-interface Pedido {
-  id: number
-  cliente_id: number
-  status: string
-  valor_total: number
-  observacoes: string | null
-  criado_em: string
-  itens: { produto_nome: string; quantidade: number; preco_unitario: number }[]
-}
+import { getErrorMessage } from '@/lib/http/client'
+import { deleteCliente, listClientes, listPedidosByCliente, updateCliente } from '@/lib/services/clientes'
+import type { Cliente, ClientePedido } from '@/lib/types/admin'
 
 const STATUS_LABELS: Record<string, string> = {
   pendente: '⏳ Pendente',
@@ -55,8 +38,9 @@ export default function AdminClientes() {
   const [deletingCliente, setDeletingCliente] = useState<Cliente | null>(null)
   const [pedidosDialogOpen, setPedidosDialogOpen] = useState(false)
   const [pedidosClienteNome, setPedidosClienteNome] = useState('')
-  const [pedidos, setPedidos] = useState<Pedido[]>([])
+  const [pedidos, setPedidos] = useState<ClientePedido[]>([])
   const [pedidosLoading, setPedidosLoading] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     fetchClientes()
@@ -64,12 +48,11 @@ export default function AdminClientes() {
 
   async function fetchClientes() {
     setLoading(true)
+    setError('')
     try {
-      const res = await apiFetch('/api/clientes')
-      const data = await res.json()
-      if (res.ok) setClientes(data.clientes)
+      setClientes(await listClientes())
     } catch (err) {
-      console.error('Erro ao buscar clientes:', err)
+      setError(getErrorMessage(err, 'Erro ao buscar clientes.'))
     } finally {
       setLoading(false)
     }
@@ -87,24 +70,19 @@ export default function AdminClientes() {
   async function handleSaveEdit() {
     if (!editingCliente) return
     setSaving(true)
+    setError('')
     try {
-      const res = await apiFetch('/api/clientes', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: editingCliente.id,
-          nome: editNome,
-          email: editEmail,
-          telefone: editTelefone || null,
-          aceita_newsletter: editNewsletter,
-        }),
+      await updateCliente({
+        id: editingCliente.id,
+        nome: editNome,
+        email: editEmail,
+        telefone: editTelefone || null,
+        aceita_newsletter: editNewsletter,
       })
-      if (res.ok) {
-        setEditDialogOpen(false)
-        fetchClientes()
-      }
+      setEditDialogOpen(false)
+      fetchClientes()
     } catch (err) {
-      console.error('Erro ao atualizar cliente:', err)
+      setError(getErrorMessage(err, 'Erro ao atualizar cliente.'))
     } finally {
       setSaving(false)
     }
@@ -117,18 +95,13 @@ export default function AdminClientes() {
 
   async function handleDelete() {
     if (!deletingCliente) return
+    setError('')
     try {
-      const res = await apiFetch('/api/clientes', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: deletingCliente.id }),
-      })
-      if (res.ok) {
-        setDeleteDialogOpen(false)
-        fetchClientes()
-      }
+      await deleteCliente(deletingCliente.id)
+      setDeleteDialogOpen(false)
+      fetchClientes()
     } catch (err) {
-      console.error('Erro ao excluir cliente:', err)
+      setError(getErrorMessage(err, 'Erro ao excluir cliente.'))
     }
   }
 
@@ -137,13 +110,9 @@ export default function AdminClientes() {
     setPedidosDialogOpen(true)
     setPedidosLoading(true)
     try {
-      const res = await apiFetch('/api/pedidos')
-      const data = await res.json()
-      if (res.ok) {
-        setPedidos((data.pedidos || []).filter((p: Pedido) => p.cliente_id === cliente.id))
-      }
+      setPedidos(await listPedidosByCliente(cliente.id))
     } catch (err) {
-      console.error('Erro ao buscar pedidos:', err)
+      setError(getErrorMessage(err, 'Erro ao buscar pedidos.'))
     } finally {
       setPedidosLoading(false)
     }
@@ -195,6 +164,8 @@ export default function AdminClientes() {
           </Button>
         </div>
       </div>
+
+      {error && <div className="mb-4 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">{error}</div>}
 
       <div className="relative mb-6">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm pointer-events-none">🔍</span>

@@ -3,22 +3,19 @@
 import { useEffect, useState } from 'react'
 
 import { Card, CardContent } from '@/components/ui/card'
-import { apiFetch } from '@/lib/api'
+import { getErrorMessage } from '@/lib/http/client'
+import { getDashboardMetrics } from '@/lib/services/dashboard'
+import type { DashboardMetrics } from '@/lib/types/admin'
 
 export default function AdminDashboard() {
-  const [metrics, setMetrics] = useState<{
-    totalClientes: number
-    produtosAtivos: number
-    pedidosDoMes: number
-    receitaEstimada: number
-  } | null>(null)
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    apiFetch('/api/admin/dashboard')
-      .then((res) => res.json())
+    getDashboardMetrics()
       .then((data) => setMetrics(data))
-      .catch(console.error)
+      .catch((err) => setError(getErrorMessage(err, 'Erro ao carregar dashboard.')))
       .finally(() => setLoading(false))
   }, [])
 
@@ -37,6 +34,8 @@ export default function AdminDashboard() {
   return (
     <div className="max-w-[1200px] mx-auto py-8 px-4">
       <h2 className="font-display text-xl font-bold text-foreground mb-6">Dashboard</h2>
+
+      {error && <div className="mb-4 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">{error}</div>}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {cards.map((card) => (

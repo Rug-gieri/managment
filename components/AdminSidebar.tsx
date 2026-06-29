@@ -1,27 +1,24 @@
 'use client'
 
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useState } from 'react'
-import { ArrowLeft, LayoutDashboard, LogOut, Menu, Package, ShoppingBag, Users } from 'lucide-react'
+import { ArrowLeft, LayoutDashboard, Menu, Package, ShoppingBag, Users } from 'lucide-react'
 
+import AdminLogoutButton from '@/components/AdminLogoutButton'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { getSiteUrl } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const navItems = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'clientes', label: 'Clientes', icon: Users },
-  { id: 'produtos', label: 'Produtos', icon: Package },
-  { id: 'pedidos', label: 'Pedidos', icon: ShoppingBag },
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/clientes', label: 'Clientes', icon: Users },
+  { href: '/produtos', label: 'Produtos', icon: Package },
+  { href: '/pedidos', label: 'Pedidos', icon: ShoppingBag },
 ]
 
-interface AdminSidebarProps {
-  activeSection: string
-  onNavigate: (section: string) => void
-  onLogout: () => void
-}
-
-function SidebarContent({ activeSection, onNavigate, onLogout }: AdminSidebarProps) {
+function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <div className="p-5 shrink-0">
@@ -32,11 +29,12 @@ function SidebarContent({ activeSection, onNavigate, onLogout }: AdminSidebarPro
       <nav className="flex-1 overflow-y-auto px-3 space-y-1 min-h-0">
         {navItems.map((item) => {
           const Icon = item.icon
-          const isActive = activeSection === item.id
+          const isActive = pathname === item.href
           return (
-            <button
-              key={item.id}
-              onClick={() => onNavigate(item.id)}
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={onNavigate}
               className={cn(
                 'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left',
                 isActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -44,7 +42,7 @@ function SidebarContent({ activeSection, onNavigate, onLogout }: AdminSidebarPro
             >
               <Icon className="w-5 h-5 shrink-0" />
               {item.label}
-            </button>
+            </Link>
           )
         })}
       </nav>
@@ -57,25 +55,20 @@ function SidebarContent({ activeSection, onNavigate, onLogout }: AdminSidebarPro
           <ArrowLeft className="w-5 h-5 shrink-0" />
           Voltar ao site
         </a>
-        <button
-          onClick={onLogout}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors text-left"
-        >
-          <LogOut className="w-5 h-5 shrink-0" />
-          Sair
-        </button>
+        <AdminLogoutButton />
       </div>
     </div>
   )
 }
 
-export default function AdminSidebar({ activeSection, onNavigate, onLogout }: AdminSidebarProps) {
+export default function AdminSidebar() {
+  const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
 
   return (
     <>
       <aside className="hidden md:flex md:flex-col md:w-[240px] bg-background border-r border-border min-h-screen">
-        <SidebarContent activeSection={activeSection} onNavigate={onNavigate} onLogout={onLogout} />
+        <SidebarContent pathname={pathname} />
       </aside>
 
       <div className="md:hidden fixed top-0 left-0 right-0 z-40 bg-background border-b border-border px-4 py-3 flex items-center justify-between">
@@ -86,12 +79,10 @@ export default function AdminSidebar({ activeSection, onNavigate, onLogout }: Ad
           </Button>
           <SheetContent side="left" className="w-[260px] p-0">
             <SidebarContent
-              activeSection={activeSection}
-              onNavigate={(section) => {
-                onNavigate(section)
+              pathname={pathname}
+              onNavigate={() => {
                 setMobileOpen(false)
               }}
-              onLogout={onLogout}
             />
           </SheetContent>
         </Sheet>
